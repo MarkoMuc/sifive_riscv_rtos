@@ -1,7 +1,13 @@
-#!/usr/bin/env bash
+#!/bin/bash
 set -euo pipefail
 
-newpath=$(pwd)
+if [ "$#" -eq 0 ]; then
+	echo "nothing was passed"
+	exit 1
+fi
+
+newpath=$(realpath -m "$1")
+mkdir -p "$newpath"
 program_name=$(basename "$newpath")
 sdk_path=/home/mzm/Applications/freedom/SiFive/freedom-e-sdk-v20.08.00.00
 
