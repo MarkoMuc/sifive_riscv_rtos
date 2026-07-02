@@ -32,9 +32,22 @@ __attribute__((weak, interrupt)) void mtime_handler(void) {
                    : /* clobbers: none */);
 
   if (mcause_value & 0x80000007) {
-    HAL_GPIO_TogglePin(GPIO, LED_RED_PIN);
-    *(uint64_t *)MTIMECMP_ADDRESS =
-        *(uint64_t *)MTIME_ADDRESS + (uint64_t)16384;
+
+    __SAVE_CONTEXT(); // Push context on current stack (interrupted task)
+    TCB[current_task].sp = (unsigned int *)__get_SP(); // Save current SP
+
+    // Switch context:
+    current_task = SelectNewTask(current_task);
+
+    // Restore context: read SP of new task, then restore context
+    __set_SP((unsigned int)TCB[current_task].sp);
+    __RESTORE_CONTEXT();
+
+    // Increment timer compare by 1 ms:
+    *(uint64_t *)MTIMECMP_ADDRESS = *(uint64_t *)MTIME_ADDRESS + (uint64_t)33;
+
+    // set the flag:
+    mtime_int_flag = 1;
   } else {
     __asm__ volatile("nop");
   }
@@ -45,11 +58,8 @@ int main() {
   cfg.Mode = GPIO_MODE_OUTPUT;
   cfg.Pin = LED_BLUE_PIN | LED_GREEN_PIN | LED_RED_PIN;
   HAL_GPIO_Init(GPIO, &cfg);
-
-  _register_handler(_vector_table, INT_MODE_VECTORED);
-  _enable_global_interrupts();
-  *(volatile uint64_t *)MTIMECMP_ADDRESS = (uint64_t)16384;
-  _enable_mtimer_interrupt();
+  HAL_GPIO_WritePin(GPIO, LED_GREEN_PIN | LED_BLUE_PIN | LED_RED_PIN,
+                    GPIO_PIN_SET);
 
   TaskFunctions[0] = Task0;
   TaskFunctions[1] = Task1;
@@ -57,7 +67,12 @@ int main() {
   TaskFunctions[3] = Task3;
 
   InitScheduler(stackRegion, TCB, TaskFunctions);
-  // current_task = 0;
+  current_task = 0;
+
+  _register_handler(_vector_table, INT_MODE_VECTORED);
+  _enable_global_interrupts();
+
+  __asm__ volatile("ecall"); // Turns on mtimer interrupts and loads task0
 
   while (1) {
   }

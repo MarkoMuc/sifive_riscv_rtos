@@ -8,7 +8,7 @@
 
 .section .text
 
-
+.include "macros.S"
 
 //.extern mtime__handler
 .extern pTCB
@@ -40,7 +40,7 @@
 .global _vector_table
 .type _vector_table, @function          # Mark the symbol as being a function name
 _vector_table:
-    j _exception_handler
+    j _trap_handler
     j _default_handler
     j _default_handler
     # ------------------------------------------------------------------------------
@@ -70,25 +70,46 @@ _vector_table:
 
     - ECALL - starts the sceduler
 ---------------------------------------*/
-.balign 4, 0
-.global _exception_handler
-.type _exception_handler, @function          # Mark the symbol as being a function name
-_exception_handler:
 
-    # Decode exception cause:
-    csrr t0, mcause                 # read exception cause
-    bltz t0, 2f                     # exit if not an exception
+.balign 4, 0
+.global _trap_handler
+.type _trap_handler, @function          # Mark the symbol as being a function name
+_trap_handler:
+
+    # Decode trap cause:
+    csrr t0, mcause                 # read trap cause
+    bltz t0, 2f                     # exit if not an trap
 
     # Check if ECALL:
 1:  li t1, 0xB                      # ecall from M-mode
     bne t1, t0, 2f
 
-    nop
+    /*
+      ECALL:
+      1. load the SP of the first task (SP <- TCB[0].sp)
+      2. increment tick to set the time of the first timer interrupt
+      3. enable MTIME interrupt
+      4. restore kontext of the first task
+      5. Upon return, the fiirsat task is executed and the scheduler is running
+    */
+    /* 1. Load SP of the first task: */
+    la t1, TCB      // load the address of TCB[0]
+    lw sp, 0(t1)    // load sp from TCB[0].sp
 
+    # 2. Increment time slice (tick)
+    __macro_INCREMENT_TICK
+
+    /* 3. Enable MTIME interrupt */
+    li t0, 0x00000080
+    csrs mie, t0
+
+    # 4. Restore the context of Task0
+    __macro_RESTORE_CONTEXT
 
 2:
     mret
-    .size  _exception_handler, .-_exception_handler
+    .size  _trap_handler, .-_trap_handler
+
 
 
 # ------------------------------------------------------------------------------

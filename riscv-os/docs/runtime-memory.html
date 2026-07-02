@@ -1,0 +1,797 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RISC-V Runtime Memory Picture</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1c2520;
+      --muted: #5d6a64;
+      --paper: #fbfaf6;
+      --panel: #ffffff;
+      --line: #cfd8d2;
+      --accent: #2f6f73;
+      --accent-2: #8b4f2f;
+      --accent-3: #596b2d;
+      --code: #eef3ef;
+      --warn: #fff0d8;
+      --warn-line: #d09a3a;
+      --shadow: 0 10px 30px rgba(31, 45, 38, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.55;
+    }
+
+    main {
+      width: min(1120px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 32px 0 56px;
+    }
+
+    header {
+      padding: 28px 0 20px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 28px;
+    }
+
+    h1,
+    h2,
+    h3 {
+      line-height: 1.16;
+      margin: 0;
+      letter-spacing: 0;
+    }
+
+    h1 {
+      max-width: 880px;
+      font-size: clamp(2rem, 5vw, 4rem);
+    }
+
+    h2 {
+      margin-top: 42px;
+      font-size: clamp(1.4rem, 3vw, 2rem);
+    }
+
+    h3 {
+      margin-top: 24px;
+      font-size: 1.08rem;
+    }
+
+    p {
+      max-width: 820px;
+      margin: 12px 0;
+    }
+
+    a {
+      color: var(--accent);
+    }
+
+    code {
+      padding: 0.12rem 0.28rem;
+      border-radius: 4px;
+      background: var(--code);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      font-size: 0.94em;
+    }
+
+    pre {
+      overflow-x: auto;
+      padding: 16px;
+      border-radius: 8px;
+      background: #17211c;
+      color: #ecf4ee;
+      line-height: 1.45;
+    }
+
+    pre code {
+      padding: 0;
+      background: transparent;
+      color: inherit;
+      font-size: 0.9rem;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 16px 0 8px;
+      background: var(--panel);
+      box-shadow: var(--shadow);
+    }
+
+    th,
+    td {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      color: #23372f;
+      background: #eef3ef;
+      font-weight: 700;
+    }
+
+    ul,
+    ol {
+      max-width: 860px;
+      padding-left: 1.35rem;
+    }
+
+    li {
+      margin: 8px 0;
+    }
+
+    .lede {
+      max-width: 900px;
+      color: var(--muted);
+      font-size: 1.08rem;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+      margin: 18px 0;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .note {
+      border-left: 5px solid var(--warn-line);
+      background: var(--warn);
+      padding: 14px 16px;
+      max-width: 900px;
+      margin: 18px 0;
+    }
+
+    .diagram {
+      display: grid;
+      grid-template-columns: 210px minmax(0, 1fr);
+      gap: 14px;
+      align-items: stretch;
+      margin: 20px 0;
+      max-width: 980px;
+    }
+
+    .axis {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 8px 0;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      font-size: 0.88rem;
+    }
+
+    .memory {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--panel);
+      box-shadow: var(--shadow);
+    }
+
+    .seg {
+      display: grid;
+      grid-template-columns: 150px minmax(0, 1fr);
+      gap: 12px;
+      min-height: 58px;
+      padding: 12px 14px;
+      border-bottom: 1px solid rgba(0, 0, 0, 0.12);
+      align-items: center;
+    }
+
+    .seg:last-child {
+      border-bottom: 0;
+    }
+
+    .rom {
+      background: #e8f1f2;
+    }
+
+    .ram {
+      background: #eef3e6;
+    }
+
+    .bss {
+      background: #f4ede7;
+    }
+
+    .stack {
+      background: #f8e9d5;
+    }
+
+    .heap {
+      background: #ece8f4;
+    }
+
+    .unused {
+      background: #f5f5f2;
+      color: var(--muted);
+    }
+
+    .label {
+      font-weight: 700;
+      color: #16231d;
+    }
+
+    .small {
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .flow {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin: 18px 0;
+    }
+
+    .step {
+      border: 1px solid var(--line);
+      border-top: 6px solid var(--accent);
+      border-radius: 8px;
+      background: var(--panel);
+      padding: 14px;
+      min-height: 148px;
+      box-shadow: var(--shadow);
+    }
+
+    .step strong {
+      display: block;
+      margin-bottom: 8px;
+    }
+
+    .stackviz {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin: 18px 0;
+    }
+
+    .task-stack {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel);
+      overflow: hidden;
+      box-shadow: var(--shadow);
+    }
+
+    .task-head {
+      padding: 10px 12px;
+      background: #e8f1f2;
+      font-weight: 700;
+    }
+
+    .task-part {
+      padding: 10px 12px;
+      border-top: 1px solid var(--line);
+      min-height: 52px;
+    }
+
+    .current {
+      border-color: var(--accent);
+      outline: 3px solid rgba(47, 111, 115, 0.16);
+    }
+
+    .key {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 12px 0;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 9px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--panel);
+      font-size: 0.9rem;
+    }
+
+    .swatch {
+      width: 13px;
+      height: 13px;
+      border-radius: 3px;
+      border: 1px solid rgba(0, 0, 0, 0.18);
+    }
+
+    @media (max-width: 760px) {
+      main {
+        width: min(100% - 20px, 1120px);
+        padding-top: 18px;
+      }
+
+      .grid,
+      .diagram,
+      .flow,
+      .stackviz {
+        grid-template-columns: 1fr;
+      }
+
+      .axis {
+        display: none;
+      }
+
+      .seg {
+        grid-template-columns: 1fr;
+      }
+
+      th,
+      td {
+        padding: 10px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>How to Picture Runtime Memory in This RISC-V OS</h1>
+      <p class="lede">
+        This page explains the concrete model used by this repository: how the image is placed by the linker,
+        how startup reaches <code>main()</code>, where task stacks live, and how <code>sp</code> moves when C
+        code and the scheduler run.
+      </p>
+    </header>
+
+    <section>
+      <h2>Short Version</h2>
+      <p>
+        Your mental model is mostly right, but this project has one important embedded-system twist:
+        with the default linker script, the program's code is linked to execute from ROM/flash at
+        <code>0x20010000</code>. The whole program is not copied into SRAM. Startup copies only initialized
+        writable data into RAM, zeroes uninitialized writable data, sets the initial stack pointer, and then
+        calls <code>main()</code>.
+      </p>
+      <p>
+        The tasks in <code>src/pb-tasks.c</code> are not dynamically allocated. Their stacks are carved out of one
+        global array:
+      </p>
+      <pre><code>unsigned int stackRegion[NTASKS * TASK_STACK_SIZE];</code></pre>
+      <p>
+        Because <code>NTASKS = 4</code> and <code>TASK_STACK_SIZE = 256</code> words, this reserves
+        <code>4 * 256 * 4 = 4096</code> bytes in <code>.bss</code>. Each task receives a 1024-byte slice of that
+        array. The task's TCB stores the saved stack pointer for that slice.
+      </p>
+    </section>
+
+    <section>
+      <h2>Memory Regions From the Linker Script</h2>
+      <p>
+        The default build uses <code>bsp/metal.default.lds</code>. Its physical memory regions are:
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Region</th>
+            <th>Address range</th>
+            <th>Used for</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>rom</code></td>
+            <td><code>0x20010000</code> through about <code>0x2007a11f</code></td>
+            <td>Default location for <code>.init</code>, <code>.text</code>, <code>.rodata</code>, and load copies of initialized data.</td>
+          </tr>
+          <tr>
+            <td><code>ram</code></td>
+            <td><code>0x80000000</code> through <code>0x80003fff</code></td>
+            <td>Writable runtime state: <code>.data</code>, <code>.bss</code>, startup stack, heap.</td>
+          </tr>
+          <tr>
+            <td><code>itim</code></td>
+            <td><code>0x08000000</code> through <code>0x08001fff</code></td>
+            <td>Instruction tightly integrated memory for functions explicitly placed in <code>.itim</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="note">
+        There is also <code>bsp/metal.scratchpad.lds</code>, which places code and data into RAM. That is a
+        different build mode. The default Makefile chooses <code>LINK_TARGET = default</code>, so this page
+        describes <code>metal.default.lds</code>.
+      </div>
+
+      <div class="diagram" aria-label="Memory layout diagram">
+        <div class="axis">
+          <span>higher addresses</span>
+          <span>lower addresses</span>
+        </div>
+        <div class="memory">
+          <div class="seg rom">
+            <div class="label">ROM / flash</div>
+            <div>
+              <code>0x20010000</code>: startup entry <code>_enter</code>, runtime init code, program
+              <code>.text</code>, read-only data, and ROM-side copies of initialized variables.
+            </div>
+          </div>
+          <div class="seg unused">
+            <div class="label">address gap</div>
+            <div>Other device memory and peripheral regions live elsewhere in the physical address map.</div>
+          </div>
+          <div class="seg ram">
+            <div class="label">RAM / DTIM</div>
+            <div>
+              <code>0x80000000</code>: <code>.data</code>, <code>.bss</code>, <code>.stack</code>, and
+              <code>.heap</code>.
+            </div>
+          </div>
+          <div class="seg rom">
+            <div class="label">ITIM</div>
+            <div><code>0x08000000</code>: optional executable fast memory for sections named <code>.itim</code>.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>What Happens Before main()</h2>
+      <div class="flow">
+        <div class="step">
+          <strong>1. Reset starts in fixed code</strong>
+          The CPU begins at the platform's reset vector or boot ROM path. On HiFive/Freedom Metal projects,
+          board support and debug tooling arrange for the linked image entry to run.
+        </div>
+        <div class="step">
+          <strong>2. <code>_enter</code> runs</strong>
+          The linker script says <code>ENTRY(_enter)</code>. That symbol comes from the Metal/libgloss startup
+          code, not from this repo's <code>src</code> files.
+        </div>
+        <div class="step">
+          <strong>3. RAM is prepared</strong>
+          Startup copies <code>.data</code> from its ROM load address into RAM, zeroes <code>.bss</code>, and runs
+          C/C++ initialization hooks.
+        </div>
+        <div class="step">
+          <strong>4. <code>sp</code> is initialized</strong>
+          Startup sets register <code>x2</code>/<code>sp</code> from the linker symbol <code>_sp</code>, then calls
+          <code>main()</code>.
+        </div>
+      </div>
+
+      <p>
+        The initial <code>sp</code> is not guessed by the compiler and not created by your C code. It is chosen by
+        the linker script and installed by startup assembly. In <code>metal.default.lds</code>:
+      </p>
+      <pre><code>.stack (NOLOAD) : ALIGN(16) {
+    PROVIDE(metal_segment_stack_begin = .);
+    . += __stack_size; /* Hart 0 */
+    PROVIDE( _sp = . );
+    PROVIDE(metal_segment_stack_end = .);
+} &gt;ram :ram</code></pre>
+      <p>
+        The default <code>__stack_size</code> is <code>0x400</code>, so the startup/runtime stack for hart 0 is
+        1024 bytes. This is the stack used while running <code>main()</code> before the scheduler switches to a
+        task stack.
+      </p>
+    </section>
+
+    <section>
+      <h2>What Lives in RAM</h2>
+      <p>
+        Once startup has finished, RAM contains both normal C globals and your OS's task state. The important
+        repo-specific objects are:
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Object</th>
+            <th>Source</th>
+            <th>Section</th>
+            <th>Purpose</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>stackRegion</code></td>
+            <td><code>src/pb-tasks.c</code></td>
+            <td><code>.bss</code></td>
+            <td>4096-byte static pool split into four task stacks.</td>
+          </tr>
+          <tr>
+            <td><code>TCB</code></td>
+            <td><code>src/pb-tasks.c</code></td>
+            <td><code>.bss</code></td>
+            <td>Four task control blocks. Each stores a saved <code>sp</code> and task function pointer.</td>
+          </tr>
+          <tr>
+            <td><code>TaskFunctions</code></td>
+            <td><code>src/main.c</code></td>
+            <td><code>.bss</code></td>
+            <td>Temporary/global array filled with <code>Task0</code> through <code>Task3</code>.</td>
+          </tr>
+          <tr>
+            <td><code>current_task</code></td>
+            <td><code>src/pb-tasks.c</code></td>
+            <td><code>.data</code> or <code>.bss</code>, depending on emitted representation</td>
+            <td>The scheduler's current task index. It is set to <code>0</code> in <code>main()</code>.</td>
+          </tr>
+          <tr>
+            <td>startup stack</td>
+            <td><code>bsp/metal.default.lds</code></td>
+            <td><code>.stack</code></td>
+            <td>The 1024-byte stack used before task switching, and by any code running on that stack.</td>
+          </tr>
+          <tr>
+            <td>heap</td>
+            <td><code>bsp/metal.default.lds</code></td>
+            <td><code>.heap</code></td>
+            <td>Default 2048-byte heap for <code>malloc</code>-style allocation, if used.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="diagram" aria-label="RAM section order diagram">
+        <div class="axis">
+          <span>higher RAM addresses</span>
+          <span>0x80000000</span>
+        </div>
+        <div class="memory">
+          <div class="seg heap">
+            <div class="label">.heap</div>
+            <div>Default <code>0x800</code> bytes unless overridden. This project does not appear to use dynamic task allocation.</div>
+          </div>
+          <div class="seg stack">
+            <div class="label">.stack</div>
+            <div>Default <code>0x400</code> bytes. Linker provides <code>_sp</code> at the top of this area.</div>
+          </div>
+          <div class="seg bss">
+            <div class="label">.bss</div>
+            <div><code>stackRegion</code>, <code>TCB</code>, <code>TaskFunctions</code>, zero-initialized globals.</div>
+          </div>
+          <div class="seg ram">
+            <div class="label">.data</div>
+            <div>Initialized writable globals copied from ROM into RAM before <code>main()</code>.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Where the Tasks Are Allocated</h2>
+      <p>
+        The task functions themselves, such as <code>Task0()</code>, are code. With the default linker script,
+        that code lives in the ROM <code>.text</code> section. A task is not a copied function. A task is a
+        saved CPU state plus a private stack that eventually resumes execution at that function.
+      </p>
+      <p>
+        <code>InitScheduler(stackRegion, TCB, TaskFunctions)</code> walks through the four tasks. For each task,
+        it chooses a stack top inside the global <code>stackRegion</code> array:
+      </p>
+      <pre><code>pTaskStackBase = pStackRegion + (i + 1) * TASK_STACK_SIZE;
+TaskCreate(&amp;pTCB[i], pTaskStackBase, TaskFunctions[i]);</code></pre>
+      <p>
+        Since <code>pStackRegion</code> is an <code>unsigned int *</code>, adding <code>256</code> advances by
+        <code>256 * 4 = 1024</code> bytes. That gives each task one 1 KiB stack slice.
+      </p>
+
+      <div class="stackviz" aria-label="Task stack pool diagram">
+        <div class="task-stack current">
+          <div class="task-head">Task 0 stack</div>
+          <div class="task-part small">Top initially: <code>&amp;stackRegion[256]</code></div>
+          <div class="task-part">Initial context frame for <code>Task0</code></div>
+          <div class="task-part small">Grows downward as functions call other functions.</div>
+        </div>
+        <div class="task-stack">
+          <div class="task-head">Task 1 stack</div>
+          <div class="task-part small">Top initially: <code>&amp;stackRegion[512]</code></div>
+          <div class="task-part">Initial context frame for <code>Task1</code></div>
+          <div class="task-part small">Its saved <code>sp</code> is stored in <code>TCB[1].sp</code>.</div>
+        </div>
+        <div class="task-stack">
+          <div class="task-head">Task 2 stack</div>
+          <div class="task-part small">Top initially: <code>&amp;stackRegion[768]</code></div>
+          <div class="task-part">Initial context frame for <code>Task2</code></div>
+          <div class="task-part small">No heap allocation is involved.</div>
+        </div>
+        <div class="task-stack">
+          <div class="task-head">Task 3 stack</div>
+          <div class="task-part small">Top initially: <code>&amp;stackRegion[1024]</code></div>
+          <div class="task-part">Initial context frame for <code>Task3</code></div>
+          <div class="task-part small">This is the end of the 4096-byte array.</div>
+        </div>
+      </div>
+
+      <p>
+        <code>TaskInit()</code> then subtracts one <code>Context_TypeDef</code> from each chosen top-of-stack and
+        writes an artificial saved context there:
+      </p>
+      <pre><code>pStackFrame = (Context_TypeDef *)((void *)pTCB-&gt;sp - sizeof(Context_TypeDef));
+pStackFrame-&gt;mepc = (unsigned int)(pTCB-&gt;pTaskFunction);
+pStackFrame-&gt;x1 = 0xFFFFFFFF;
+pStackFrame-&gt;mstatus = (0x03 &lt;&lt; 11) | (0x01 &lt;&lt; 7);
+pTCB-&gt;sp = (unsigned int *)pStackFrame;</code></pre>
+      <p>
+        That artificial context makes a task look as if it had previously been interrupted. The first time the
+        scheduler restores it, the restore path loads <code>mepc</code> with the task function address and returns
+        from the trap. The CPU then starts executing the task function.
+      </p>
+    </section>
+
+    <section>
+      <h2>How Stack Allocation Works</h2>
+      <p>
+        RISC-V has no automatic notion of "a function frame" in hardware. There is just a register named
+        <code>sp</code> by ABI convention. The compiler emits instructions that move <code>sp</code> and store
+        values relative to it.
+      </p>
+      <p>
+        A typical function prologue looks conceptually like this:
+      </p>
+      <pre><code>addi sp, sp, -32      # reserve 32 bytes
+sw   ra, 28(sp)      # save return address if needed
+sw   s0, 24(sp)      # save callee-saved register if used
+addi s0, sp, 32      # optional frame pointer setup</code></pre>
+      <p>
+        The epilogue reverses it:
+      </p>
+      <pre><code>lw   ra, 28(sp)
+lw   s0, 24(sp)
+addi sp, sp, 32
+ret</code></pre>
+      <p>
+        Local variables that cannot stay in registers are placed at offsets from <code>sp</code> or
+        <code>s0</code>. Arguments and return values mostly use <code>a0</code> through <code>a7</code>; the stack is
+        used when there are too many arguments, when values must live across calls, or when the compiler needs
+        addressable storage.
+      </p>
+
+      <div class="grid">
+        <div class="card">
+          <h3>Linux process</h3>
+          <p>
+            The kernel maps the executable and shared libraries into a virtual address space, creates a user
+            stack with argv/envp/auxv, sets the user-mode <code>sp</code>, and jumps to the ELF entry point.
+            The code is usually mapped read-only and executable. Heap growth is mediated by syscalls such as
+            <code>brk</code> and <code>mmap</code>.
+          </p>
+        </div>
+        <div class="card">
+          <h3>This bare-metal project</h3>
+          <p>
+            There is no virtual memory and no kernel to create a process stack. The linker script reserves a
+            physical startup stack, startup assembly puts <code>_sp</code> into <code>sp</code>, and your scheduler
+            later replaces <code>sp</code> with the saved <code>sp</code> from a task's TCB.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Context Switch Picture</h2>
+      <p>
+        The context frame size in this repo is <code>32 * 4 = 128</code> bytes. The save macro subtracts 128
+        from the current task's <code>sp</code>, then stores registers and CSRs into that frame:
+      </p>
+      <pre><code>addi sp, sp, -CONTEXT_SIZE
+sw x1,  1*WORD_SIZE(sp)
+...
+csrr t0, mepc
+sw t0,  0*WORD_SIZE(sp)
+csrr t0, mstatus
+sw t0, 29*WORD_SIZE(sp)</code></pre>
+      <p>
+        The switch macro then saves that new <code>sp</code> in the old task's TCB, chooses the next task, and
+        loads the next task's saved <code>sp</code>:
+      </p>
+      <pre><code>la t0, current_task
+lw t1, 0(t0)
+sll t4, t1, 3
+la t5, TCB
+add t5, t5, t4
+sw sp, 0(t5)        # TCB[current_task].sp = sp
+
+# choose next task...
+
+lw sp, 0(t5)        # sp = TCB[next_task].sp</code></pre>
+      <p>
+        Finally, the restore macro reloads the next task's registers, restores <code>mepc</code> and
+        <code>mstatus</code>, adds 128 to <code>sp</code>, and the trap return resumes the task.
+      </p>
+
+      <div class="key" aria-label="Legend">
+        <span class="pill"><span class="swatch stack"></span> Active stack grows downward</span>
+        <span class="pill"><span class="swatch bss"></span> Saved context frame</span>
+        <span class="pill"><span class="swatch rom"></span> Code address in <code>mepc</code></span>
+      </div>
+
+      <div class="diagram" aria-label="Context switch diagram">
+        <div class="axis">
+          <span>higher address</span>
+          <span>lower address</span>
+        </div>
+        <div class="memory">
+          <div class="seg stack">
+            <div class="label">Before trap</div>
+            <div>Running task uses its own stack. Normal C calls have already moved <code>sp</code> as needed.</div>
+          </div>
+          <div class="seg bss">
+            <div class="label">Save frame</div>
+            <div>Trap handler subtracts 128 bytes and stores registers, <code>mepc</code>, and <code>mstatus</code>.</div>
+          </div>
+          <div class="seg ram">
+            <div class="label">TCB update</div>
+            <div>The saved <code>sp</code> points at the bottom of that 128-byte context frame.</div>
+          </div>
+          <div class="seg rom">
+            <div class="label">Resume next</div>
+            <div>The next task's <code>mepc</code> determines which instruction runs after trap return.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Corrected Mental Model</h2>
+      <ol>
+        <li>
+          You flash or load an ELF-derived image. The image contains sections with addresses chosen by the
+          linker script.
+        </li>
+        <li>
+          Platform startup reaches <code>_enter</code>, initializes RAM sections, sets <code>sp = _sp</code>, and
+          calls <code>main()</code>.
+        </li>
+        <li>
+          <code>main()</code> initializes GPIO, fills <code>TaskFunctions</code>, and calls
+          <code>InitScheduler()</code>.
+        </li>
+        <li>
+          <code>InitScheduler()</code> does not allocate from the heap. It divides the global
+          <code>stackRegion</code> array into four fixed task stacks and writes an initial saved context into
+          each one.
+        </li>
+        <li>
+          The scheduler starts by taking a trap, saving the current context, selecting a task, loading that
+          task's saved <code>sp</code>, restoring registers, and returning to <code>mepc</code>.
+        </li>
+        <li>
+          After that point, ordinary C function calls inside each task allocate stack frames by subtracting
+          from that task's own <code>sp</code>.
+        </li>
+      </ol>
+
+      <div class="note">
+        The comments in <code>pb-tasks.c</code> mention "HW stack frame", "LR", and some ARM-like concepts. For
+        RISC-V, the relevant architectural pieces are <code>mepc</code>, <code>mstatus</code>, integer registers,
+        and <code>mret</code>. RISC-V does not automatically push a hardware exception frame to memory on trap
+        entry; software must save the registers it wants to preserve.
+      </div>
+    </section>
+
+    <section>
+      <h2>Files to Read Next</h2>
+      <ul>
+        <li><code>bsp/metal.default.lds</code>: memory regions, section placement, startup stack, heap.</li>
+        <li><code>src/pb-tasks.c</code>: static task stack pool, TCB initialization, task functions.</li>
+        <li><code>src/pb-tasks.h</code>: RISC-V context frame layout and inline save/restore helpers.</li>
+        <li><code>src/macros.S</code>: assembly macros for save, restore, tick increment, and task switching.</li>
+        <li><code>src/main.c</code>: scheduler initialization and the <code>ecall</code> intended to start scheduling.</li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>

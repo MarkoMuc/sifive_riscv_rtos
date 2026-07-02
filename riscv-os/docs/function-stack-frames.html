@@ -1,0 +1,684 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Function Stack Frames: SP, FP, Arguments, Locals, Returns</title>
+  <style>
+    :root {
+      --ink: #18211d;
+      --muted: #5c6862;
+      --paper: #fbfaf6;
+      --panel: #ffffff;
+      --line: #d1d8d3;
+      --code: #edf2ee;
+      --accent: #2f6f73;
+      --accent-2: #8b4f2f;
+      --accent-3: #586d31;
+      --stack: #f6e5cc;
+      --saved: #e9eff7;
+      --locals: #edf3e5;
+      --args: #f2e8f1;
+      --warn: #fff1d9;
+      --warn-line: #c58a25;
+      --shadow: 0 10px 26px rgba(27, 38, 33, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.55;
+    }
+
+    main {
+      width: min(1100px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 32px 0 56px;
+    }
+
+    header {
+      padding: 28px 0 20px;
+      margin-bottom: 28px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    h1,
+    h2,
+    h3 {
+      margin: 0;
+      line-height: 1.16;
+      letter-spacing: 0;
+    }
+
+    h1 {
+      max-width: 900px;
+      font-size: clamp(2rem, 5vw, 3.8rem);
+    }
+
+    h2 {
+      margin-top: 42px;
+      font-size: clamp(1.35rem, 3vw, 2rem);
+    }
+
+    h3 {
+      margin-top: 24px;
+      font-size: 1.08rem;
+    }
+
+    p {
+      max-width: 850px;
+      margin: 12px 0;
+    }
+
+    code {
+      padding: 0.12rem 0.28rem;
+      border-radius: 4px;
+      background: var(--code);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      font-size: 0.94em;
+    }
+
+    pre {
+      overflow-x: auto;
+      padding: 16px;
+      border-radius: 8px;
+      background: #16211c;
+      color: #eef5ef;
+      line-height: 1.45;
+    }
+
+    pre code {
+      padding: 0;
+      background: transparent;
+      color: inherit;
+      font-size: 0.9rem;
+    }
+
+    table {
+      width: 100%;
+      margin: 16px 0 8px;
+      border-collapse: collapse;
+      background: var(--panel);
+      box-shadow: var(--shadow);
+    }
+
+    th,
+    td {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      background: #edf2ee;
+      font-weight: 700;
+    }
+
+    ul,
+    ol {
+      max-width: 850px;
+      padding-left: 1.35rem;
+    }
+
+    li {
+      margin: 8px 0;
+    }
+
+    .lede {
+      max-width: 900px;
+      color: var(--muted);
+      font-size: 1.08rem;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+      margin: 18px 0;
+    }
+
+    .card {
+      padding: 18px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel);
+      box-shadow: var(--shadow);
+    }
+
+    .note {
+      max-width: 900px;
+      margin: 18px 0;
+      padding: 14px 16px;
+      border-left: 5px solid var(--warn-line);
+      background: var(--warn);
+    }
+
+    .diagram {
+      display: grid;
+      grid-template-columns: 180px minmax(0, 1fr);
+      gap: 14px;
+      max-width: 980px;
+      margin: 20px 0;
+    }
+
+    .axis {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 8px 0;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      font-size: 0.88rem;
+    }
+
+    .frame {
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel);
+      box-shadow: var(--shadow);
+    }
+
+    .slot {
+      display: grid;
+      grid-template-columns: 170px minmax(0, 1fr) 150px;
+      gap: 12px;
+      min-height: 52px;
+      padding: 10px 14px;
+      border-bottom: 1px solid rgba(0, 0, 0, 0.12);
+      align-items: center;
+    }
+
+    .slot:last-child {
+      border-bottom: 0;
+    }
+
+    .slot.args {
+      background: var(--args);
+    }
+
+    .slot.saved {
+      background: var(--saved);
+    }
+
+    .slot.locals {
+      background: var(--locals);
+    }
+
+    .slot.free {
+      background: #f7f7f3;
+      color: var(--muted);
+    }
+
+    .slot.sp {
+      outline: 3px solid rgba(47, 111, 115, 0.22);
+      outline-offset: -3px;
+    }
+
+    .slot.fp {
+      box-shadow: inset 5px 0 0 var(--accent-2);
+    }
+
+    .label {
+      font-weight: 700;
+    }
+
+    .small {
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .flow {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin: 18px 0;
+    }
+
+    .step {
+      min-height: 150px;
+      padding: 14px;
+      border: 1px solid var(--line);
+      border-top: 6px solid var(--accent);
+      border-radius: 8px;
+      background: var(--panel);
+      box-shadow: var(--shadow);
+    }
+
+    .step strong {
+      display: block;
+      margin-bottom: 8px;
+    }
+
+    .key {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 12px 0;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 9px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--panel);
+      font-size: 0.9rem;
+    }
+
+    .swatch {
+      width: 13px;
+      height: 13px;
+      border: 1px solid rgba(0, 0, 0, 0.18);
+      border-radius: 3px;
+    }
+
+    @media (max-width: 780px) {
+      main {
+        width: min(100% - 20px, 1100px);
+        padding-top: 18px;
+      }
+
+      .grid,
+      .flow,
+      .diagram {
+        grid-template-columns: 1fr;
+      }
+
+      .axis {
+        display: none;
+      }
+
+      .slot {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>How Normal Function Stack Frames Work</h1>
+      <p class="lede">
+        This page describes the ordinary compiler and ABI picture: what the stack pointer is, what the frame
+        pointer is, who sets them, where locals and saved registers go, and where arguments and return values
+        usually live.
+      </p>
+    </header>
+
+    <section>
+      <h2>Short Version</h2>
+      <p>
+        The caller does not normally set the callee's frame pointer. The caller places arguments according to
+        the ABI and executes a call instruction. The call instruction saves the return address in a register
+        on RISC-V, or pushes it on the stack on some other architectures. Then the callee's prologue runs. If
+        the compiler decides to use a frame pointer, the callee saves the old frame pointer and sets the new
+        frame pointer inside its own prologue.
+      </p>
+      <p>
+        You can have only a stack pointer. Optimized code often does. A frame pointer is a convenience: it gives
+        the current function a stable base address even while the stack pointer moves during the function.
+      </p>
+      <div class="note">
+        "Going up" and "going down" from FP is a convention, not a hardware law. The exact layout depends on
+        the target ABI, compiler, optimization level, stack growth direction, alignment rules, and whether the
+        compiler keeps a frame pointer at all.
+      </div>
+    </section>
+
+    <section>
+      <h2>SP vs FP</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Register</th>
+            <th>Meaning</th>
+            <th>How stable is it?</th>
+            <th>Why it exists</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>sp</code>, stack pointer</td>
+            <td>Points at the current top of the stack.</td>
+            <td>May move inside the function.</td>
+            <td>Allocates and frees stack space by subtracting or adding bytes.</td>
+          </tr>
+          <tr>
+            <td><code>fp</code>, frame pointer</td>
+            <td>Points at a fixed reference point inside the current function's frame.</td>
+            <td>Usually stable for the whole function.</td>
+            <td>Makes locals, saved registers, old FP, and stack-passed args easy to address with constant offsets.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <p>
+        On RISC-V, the ABI uses <code>x2</code> as <code>sp</code>. If a frame pointer is used, it is normally
+        <code>x8</code>, also known as <code>s0</code>/<code>fp</code>. This is not a special hardware frame
+        pointer register. It is a normal integer register with an ABI convention attached to it.
+      </p>
+    </section>
+
+    <section>
+      <h2>The Caller/Callee Split</h2>
+      <div class="flow">
+        <div class="step">
+          <strong>1. Caller prepares args</strong>
+          It puts the first arguments in ABI-defined argument registers. Extra arguments may be placed on the
+          stack.
+        </div>
+        <div class="step">
+          <strong>2. Caller calls</strong>
+          On RISC-V, <code>jal</code> or <code>jalr</code> writes the return address into <code>ra</code>. The
+          callee starts executing.
+        </div>
+        <div class="step">
+          <strong>3. Callee prologue runs</strong>
+          The callee allocates its frame by moving <code>sp</code>, saves registers it must preserve, and may set
+          <code>fp</code>.
+        </div>
+        <div class="step">
+          <strong>4. Callee epilogue returns</strong>
+          It restores saved registers, releases its stack frame, places return values in ABI registers, and
+          returns to the saved address.
+        </div>
+      </div>
+
+      <p>
+        That means the function's own preamble, usually called its prologue, is where the frame pointer is set.
+        The caller cannot know the callee's exact frame layout because that is a compiler decision for the
+        callee.
+      </p>
+    </section>
+
+    <section>
+      <h2>Typical RISC-V Prologue</h2>
+      <p>
+        For a non-leaf function that uses a frame pointer, RISC-V compiler output often looks conceptually like
+        this:
+      </p>
+      <pre><code>addi sp, sp, -32      # allocate 32 bytes for this function's frame
+sw   ra, 28(sp)      # save return address because this function may call others
+sw   s0, 24(sp)      # save old frame pointer / old s0
+addi s0, sp, 32      # set new frame pointer to the frame's high end</code></pre>
+      <p>
+        The matching epilogue reverses the work:
+      </p>
+      <pre><code>lw   ra, 28(sp)      # restore saved return address
+lw   s0, 24(sp)      # restore caller's frame pointer / s0
+addi sp, sp, 32      # free this function's frame
+ret                  # jump to ra</code></pre>
+
+      <p>
+        In that common RISC-V layout, <code>s0</code>/<code>fp</code> points to the high end of the frame, while
+        <code>sp</code> points to the low end. Since the stack grows downward, locals and spill slots are often at
+        negative offsets from <code>fp</code>.
+      </p>
+    </section>
+
+    <section>
+      <h2>One Possible Frame Layout</h2>
+      <p>
+        Suppose a function has a 32-byte stack frame and sets <code>fp = old_sp</code> after subtracting from
+        <code>sp</code>. A simplified frame could look like this:
+      </p>
+
+      <div class="key" aria-label="Legend">
+        <span class="pill"><span class="swatch" style="background: var(--args);"></span> Caller or stack arguments</span>
+        <span class="pill"><span class="swatch" style="background: var(--saved);"></span> Saved control/register state</span>
+        <span class="pill"><span class="swatch" style="background: var(--locals);"></span> Locals and spills</span>
+      </div>
+
+      <div class="diagram" aria-label="Function frame layout diagram">
+        <div class="axis">
+          <span>higher addresses</span>
+          <span>stack grows downward</span>
+          <span>lower addresses</span>
+        </div>
+        <div class="frame">
+          <div class="slot args">
+            <div class="label">stack-passed args</div>
+            <div>Extra arguments from caller, if argument registers were not enough.</div>
+            <div class="small"><code>0(fp)</code>, <code>+4(fp)</code>, ... in some layouts</div>
+          </div>
+          <div class="slot saved fp">
+            <div class="label">old frame boundary</div>
+            <div><code>fp</code> may point here, often equal to the caller's old <code>sp</code>.</div>
+            <div class="small"><code>fp</code></div>
+          </div>
+          <div class="slot saved">
+            <div class="label">saved <code>ra</code></div>
+            <div>Needed if this function will overwrite <code>ra</code> by calling another function.</div>
+            <div class="small"><code>-4(fp)</code> or similar</div>
+          </div>
+          <div class="slot saved">
+            <div class="label">saved old <code>fp</code></div>
+            <div>Lets the epilogue restore the caller's frame pointer.</div>
+            <div class="small"><code>-8(fp)</code> or similar</div>
+          </div>
+          <div class="slot locals">
+            <div class="label">locals / spills</div>
+            <div>Compiler stores local variables, temporary spills, and alignment padding here.</div>
+            <div class="small"><code>-12(fp)</code>, <code>-16(fp)</code>, ...</div>
+          </div>
+          <div class="slot locals sp">
+            <div class="label">current stack top</div>
+            <div><code>sp</code> points at the bottom of the allocated frame.</div>
+            <div class="small"><code>sp</code></div>
+          </div>
+          <div class="slot free">
+            <div class="label">unused stack space</div>
+            <div>Future deeper calls will allocate below this point.</div>
+            <div class="small">lower addresses</div>
+          </div>
+        </div>
+      </div>
+
+      <p>
+        This is a useful picture, but do not memorize the exact offsets as universal. On another architecture,
+        or even another compiler setting, the saved return address may be elsewhere, the frame pointer may point
+        to a different location, and some slots may not exist.
+      </p>
+    </section>
+
+    <section>
+      <h2>Return Values Are Usually Not Above FP</h2>
+      <p>
+        A common misconception is that return values live "one up from FP". Usually they do not. On most modern
+        ABIs, small return values are returned in registers.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Architecture / ABI style</th>
+            <th>Typical return-value location</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>RISC-V integer ABI</td>
+            <td><code>a0</code> and sometimes <code>a1</code></td>
+          </tr>
+          <tr>
+            <td>x86-64 System V</td>
+            <td><code>rax</code> and sometimes <code>rdx</code>, or vector registers for FP/vector values</td>
+          </tr>
+          <tr>
+            <td>AArch64</td>
+            <td><code>x0</code> and sometimes following return registers</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        Large structs are different. The caller may allocate return storage and pass a hidden pointer to that
+        storage as an implicit argument. Then the callee writes into caller-provided memory and may also return
+        that pointer in a register. That storage is not simply "the word above FP"; it is ABI-defined.
+      </p>
+    </section>
+
+    <section>
+      <h2>Arguments Are Often Not Above FP Either</h2>
+      <p>
+        Some older teaching diagrams show parameters above the frame pointer and locals below it. That picture
+        comes from stack-heavy calling conventions where most arguments were pushed by the caller. It is still
+        useful as a conceptual model, but modern ABIs pass many arguments in registers.
+      </p>
+      <p>
+        On RISC-V, integer and pointer arguments usually arrive in <code>a0</code> through <code>a7</code>.
+        If the function needs to keep one of those values for a long time, take its address, or spill it because
+        registers are scarce, the compiler may copy it into the stack frame. Extra arguments beyond the register
+        set are passed on the stack by ABI rules.
+      </p>
+    </section>
+
+    <section>
+      <h2>Can You Only Use SP?</h2>
+      <p>
+        Yes. The compiler can address every stack slot relative to <code>sp</code> if <code>sp</code> stays at a
+        known offset for the whole function. Many optimized functions omit the frame pointer completely with
+        options like <code>-fomit-frame-pointer</code>.
+      </p>
+      <p>
+        A frame pointer becomes useful when:
+      </p>
+      <ul>
+        <li>The function performs dynamic stack allocation, such as C <code>alloca()</code> or variable-length arrays.</li>
+        <li>The compiler wants simpler debug info and stack walking.</li>
+        <li>Profilers, unwinders, or crash dump tools benefit from a stable chain of frame records.</li>
+        <li>The ABI, compiler option, or debugging mode requests frame pointers.</li>
+      </ul>
+
+      <div class="grid">
+        <div class="card">
+          <h3>Without FP</h3>
+          <pre><code>addi sp, sp, -16
+sw   ra, 12(sp)
+sw   a0, 8(sp)
+...
+lw   ra, 12(sp)
+addi sp, sp, 16
+ret</code></pre>
+          <p>
+            Smaller and frees one register for normal computation. Harder to inspect manually if <code>sp</code>
+            moves dynamically.
+          </p>
+        </div>
+        <div class="card">
+          <h3>With FP</h3>
+          <pre><code>addi sp, sp, -32
+sw   ra, 28(sp)
+sw   s0, 24(sp)
+addi s0, sp, 32
+...
+lw   ra, -4(s0)
+lw   s0, -8(s0)
+addi sp, sp, 32
+ret</code></pre>
+          <p>
+            Uses one register but gives the function a stable reference point. Debuggers and humans often find
+            this easier to follow.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Dynamic Stack Movement</h2>
+      <p>
+        The cleanest reason for FP is dynamic allocation. Imagine a function reserves a fixed frame, then later
+        allocates a runtime-sized buffer:
+      </p>
+      <pre><code>addi sp, sp, -32      # fixed frame
+sw   ra, 28(sp)
+sw   s0, 24(sp)
+addi s0, sp, 32      # stable FP
+
+# later: allocate n bytes
+sub  sp, sp, a0       # dynamic movement, exact amount known only at runtime</code></pre>
+      <p>
+        After that <code>sub</code>, offsets from <code>sp</code> to fixed locals have changed. Offsets from
+        <code>fp</code> to fixed locals have not. That is the practical difference.
+      </p>
+    </section>
+
+    <section>
+      <h2>What the Function Saves</h2>
+      <p>
+        A normal function prologue does not save "all used registers". It saves the registers required by the
+        ABI and by its own behavior.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Register class</th>
+            <th>Who preserves it?</th>
+            <th>Consequence</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Caller-saved</td>
+            <td>The caller, if it needs the value after the call.</td>
+            <td>The callee may freely overwrite these.</td>
+          </tr>
+          <tr>
+            <td>Callee-saved</td>
+            <td>The callee, if it uses the register.</td>
+            <td>The callee saves old values in its frame and restores them before return.</td>
+          </tr>
+          <tr>
+            <td>Return address</td>
+            <td>Depends on whether the function needs to keep it.</td>
+            <td>On RISC-V, a leaf function that calls nobody else may not save <code>ra</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        On RISC-V, <code>a0-a7</code> and <code>t0-t6</code> are caller-saved. <code>s0-s11</code> are
+        callee-saved. Since <code>s0</code> is also the frame pointer when one is used, the callee saves the old
+        <code>s0</code> before reusing it as <code>fp</code>.
+      </p>
+    </section>
+
+    <section>
+      <h2>A Better Mental Model</h2>
+      <ol>
+        <li>
+          The OS loader or runtime starts the program with an initial stack pointer. After that, ordinary calls
+          are just ABI discipline plus instructions.
+        </li>
+        <li>
+          The caller passes arguments according to the ABI and jumps/calls to the callee.
+        </li>
+        <li>
+          The callee's prologue allocates its own frame by moving <code>sp</code>.
+        </li>
+        <li>
+          If the compiler uses a frame pointer, the callee saves the old one and sets the new one in the
+          prologue.
+        </li>
+        <li>
+          Locals and spills live in the callee's frame. Stack-passed arguments live in caller-provided stack
+          space or ABI-defined incoming-argument space.
+        </li>
+        <li>
+          Return values normally go in registers, not in a magic slot above <code>fp</code>.
+        </li>
+        <li>
+          The epilogue restores callee-saved state, moves <code>sp</code> back, and returns.
+        </li>
+      </ol>
+    </section>
+  </main>
+</body>
+</html>
